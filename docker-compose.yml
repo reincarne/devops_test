@@ -1,1 +1,46 @@
-version: "3.9"
+services:
+  app:
+    build: ./app
+    ports:
+      - "5000:5000"
+    environment:
+      TASK_TRANSPORT: ${TASK_TRANSPORT:-redis}
+      WORKER_URL: http://worker:5001/process
+      REDIS_HOST: redis
+    depends_on:
+      worker:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app-net
+
+  worker:
+    build: ./worker
+    environment:
+      REDIS_HOST: redis
+      LOG_DIR: /var/log/worker
+    volumes:
+      - ./logs/worker:/var/log/worker
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - app-net
+
+  redis:
+    image: redis:8.10.0-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - app-net
+
+networks:
+  app-net:
+    driver: bridge

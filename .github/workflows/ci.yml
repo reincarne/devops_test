@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+
+jobs:
+  build-app-image:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build app image
+        run: docker build -t app:${{ github.sha }} -t app:latest ./app
+
+      - name: Smoke test the full stack
+        run: |
+          mkdir -p logs/worker
+          chmod 777 logs/worker
+          docker compose up --build -d
+          timeout 60 bash -c 'until curl -fsS http://localhost:5000/ >/dev/null; do sleep 1; done'
+          curl -fsS http://localhost:5000/task
+          sleep 3
+          docker compose logs worker | grep -F "Worker received task"
+          docker compose logs worker | grep -F "Processing task..."
+          docker compose logs worker | grep -F "Task completed"
+          grep -F "Task completed" logs/worker/worker.log
+
+      - name: Dump logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Tear down the stack
+        if: always()
+        run: docker compose down --volumes
+
+      - name: Save app image
+        run: docker save -o app-image.tar app:latest
+
+      - name: Upload image artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-image
+          path: app-image.tar
